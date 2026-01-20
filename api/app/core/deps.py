@@ -84,8 +84,8 @@ def get_llm() -> Any:
             device=settings.LOCAL_MODEL_DEVICE,
             max_tokens=settings.LOCAL_MODEL_MAX_NEW_TOKENS,
             temperature=settings.LOCAL_MODEL_TEMPERATURE,
-            torch_dtype="bfloat16",  # Mi:dm은 bfloat16 사용
-            trust_remote_code=False,
+            torch_dtype="bfloat16",  # EXAONE은 bfloat16 사용 가능
+            trust_remote_code=True,  # EXAONE은 커스텀 코드 필요
         )
         local_llm = LocalLLM(config)
         local_llm.load()

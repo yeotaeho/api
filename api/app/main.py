@@ -14,7 +14,8 @@ from .core.deps import (
     set_qlora_service,
     reset_qlora_service,
 )
-from .routers import chat_router
+from .api.v1.domain.admin.mail_router import mail_router
+from .routers import chat_router, mcp_router
 from .services.rag import QLoRAService
 
 
@@ -59,6 +60,18 @@ async def lifespan(app: FastAPI):
         print("ℹ️  QLoRA 서비스는 로컬 모델 사용 시에만 사용 가능합니다.", flush=True)
         set_qlora_service(None)
 
+    # MCP 라우터 서비스 초기화 (KoELECTRA + EXAONE)
+    try:
+        print("🔄 MCP 라우터 서비스 초기화 중...", flush=True)
+        from .routers.mcp_router import initialize_services
+        from .services.verdict_agent.graph import get_graph
+        initialize_services()
+        get_graph()  # 그래프 미리 컴파일
+        print("✅ MCP 라우터 서비스 초기화 완료", flush=True)
+    except Exception as e:
+        print(f"⚠️ MCP 라우터 서비스 초기화 실패: {e}", flush=True)
+        print("   MCP 기능은 사용할 수 없습니다.", flush=True)
+
     yield
 
     # 종료 시
@@ -94,6 +107,8 @@ def create_app() -> FastAPI:
 
     # 라우터 등록
     app.include_router(chat_router)
+    app.include_router(mcp_router)
+    app.include_router(mail_router)
 
     # 루트 엔드포인트
     @app.get("/", tags=["root"])

@@ -1,6 +1,7 @@
 """채팅 API 라우터."""
 
 from fastapi import APIRouter, HTTPException, BackgroundTasks
+from langchain_core.messages import HumanMessage, AIMessage, SystemMessage
 
 from ..core.config import settings
 from ..core.deps import get_vectorstore, get_qlora_service
@@ -12,6 +13,13 @@ from ..models.chat import (
     TrainingResponse,
 )
 from ..services.rag import RAGService, QLoRAService
+
+# LangGraph import (상대 경로로 graph.py에서 graph 가져오기)
+import sys
+from pathlib import Path
+api_dir = Path(__file__).parent.parent.parent
+sys.path.insert(0, str(api_dir))
+from graph import graph
 
 router = APIRouter(prefix="/api", tags=["chat"])
 
@@ -32,7 +40,7 @@ def health_check():
 
 @router.post("/chat", response_model=ChatResponse)
 async def chat(request: ChatRequest):
-    """RAG 방식으로 챗봇 응답을 생성합니다.
+    """LangGraph를 사용하여 챗봇 응답을 생성합니다.
 
     Args:
         request: 챗봇 요청 (메시지, 히스토리)
@@ -41,28 +49,69 @@ async def chat(request: ChatRequest):
         챗봇 응답
 
     Raises:
-        HTTPException: 벡터스토어 연결 실패 또는 처리 오류
+        HTTPException: Graph 실행 실패 또는 처리 오류
     """
     try:
-        # 벡터스토어 가져오기
-        vectorstore = get_vectorstore()
-        if not vectorstore:
+        # 히스토리를 LangChain 메시지 형식으로 변환
+        messages = []
+
+        # SystemMessage 추가 (기본 시스템 프롬프트)
+        # messages.append(
+        #     SystemMessage(content="You are a helpful assistant. Use tools when needed.")
+        # )
+
+        # 히스토리 메시지 추가
+        if request.history:
+            for msg in request.history:
+                if msg.role == "user":
+                    messages.append(HumanMessage(content=msg.content))
+                elif msg.role == "assistant":
+                    messages.append(AIMessage(content=msg.content))
+
+        # 현재 사용자 메시지 추가
+        messages.append(HumanMessage(content=request.message))
+
+        # LangGraph 상태 생성
+        state = {
+            "messages": messages
+        }
+
+        # Graph 실행 (동기 함수이므로 asyncio로 래핑)
+        import asyncio
+        try:
+            result = await asyncio.to_thread(graph.invoke, state)
+        except Exception as graph_error:
+            import traceback
+            print(f"❌ Graph 실행 오류: {str(graph_error)}")
+            traceback.print_exc()
             raise HTTPException(
-                status_code=503,
-                detail="벡터스토어에 연결할 수 없습니다. PostgreSQL이 실행 중인지 확인하세요."
+                status_code=500,
+                detail=f"Graph 실행 중 오류가 발생했습니다: {str(graph_error)}"
             )
 
-        # RAG 서비스 생성 및 응답
-        rag_service = RAGService(vectorstore)
-        response = await rag_service.achat(request.message)
+        # 마지막 메시지에서 응답 추출
+        if not result or "messages" not in result or len(result["messages"]) == 0:
+            raise HTTPException(
+                status_code=500,
+                detail="Graph가 빈 응답을 반환했습니다."
+            )
 
-        return ChatResponse(response=response)
+        last_message = result["messages"][-1]
+        response_text = last_message.content if hasattr(last_message, "content") else str(last_message)
+
+        if not response_text:
+            raise HTTPException(
+                status_code=500,
+                detail="모델이 빈 응답을 생성했습니다."
+            )
+
+        return ChatResponse(response=response_text)
 
     except HTTPException:
         raise
     except Exception as e:
         import traceback
-        print(f"❌ 오류 발생: {str(e)}")
+        print(f"❌ LangGraph 실행 오류: {str(e)}")
         traceback.print_exc()
         raise HTTPException(
             status_code=500,
@@ -184,3 +233,4 @@ async def qlora_train(request: TrainingRequest, background_tasks: BackgroundTask
             detail=f"QLoRA 학습 시작 중 오류가 발생했습니다: {str(e)}"
         )
 
+#ㅁㄴㅇㅇ

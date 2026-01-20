@@ -36,13 +36,27 @@ class LocalLLM(BaseLLM):
         """모델을 메모리에 로드합니다."""
         print(f"🔄 모델 로딩 중: {self.config.model_path}")
 
+        # CUDA 사용 가능 여부 확인
+        cuda_available = torch.cuda.is_available()
+        print(f"🔧 CUDA 사용 가능: {cuda_available}")
+
+        if cuda_available:
+            print(f"   디바이스 이름: {torch.cuda.get_device_name(0)}")
+            print(f"   GPU 메모리: {torch.cuda.get_device_properties(0).total_memory / 1024**3:.2f} GB")
+
         # 디바이스 설정
         if self.config.device == "auto":
             device_map = "auto"
         elif self.config.device == "cuda":
-            device_map = "cuda:0"
+            if not cuda_available:
+                print("⚠️  경고: CUDA를 요청했지만 사용할 수 없습니다. CPU로 전환합니다.")
+                device_map = "cpu"
+            else:
+                device_map = "cuda:0"
+                print(f"✅ GPU 사용: {torch.cuda.get_device_name(0)}")
         else:
             device_map = "cpu"
+            print("💻 CPU 모드로 실행합니다.")
 
         # torch dtype 설정
         if self.config.torch_dtype == "float16":
@@ -86,18 +100,39 @@ class LocalLLM(BaseLLM):
 
         self._model = AutoModelForCausalLM.from_pretrained(**load_kwargs)
 
+        # 모델이 실제로 어느 디바이스에 로드되었는지 확인
+        if hasattr(self._model, 'device'):
+            print(f"📍 모델이 로드된 디바이스: {self._model.device}")
+        elif hasattr(self._model, 'hf_device_map'):
+            print(f"📍 모델 디바이스 맵: {self._model.hf_device_map}")
+        else:
+            # 첫 번째 파라미터의 디바이스 확인
+            try:
+                first_param = next(self._model.parameters())
+                print(f"📍 모델이 로드된 디바이스: {first_param.device}")
+            except Exception:
+                pass
+
         # 파이프라인 생성
-        self._pipeline = pipeline(
-            "text-generation",
-            model=self._model,
-            tokenizer=self._tokenizer,
-            max_new_tokens=self.config.max_tokens,
-            do_sample=True,
-            temperature=self.config.temperature,
-            top_p=0.9,
-            repetition_penalty=1.1,
-            pad_token_id=self._tokenizer.pad_token_id,
-        )
+        # temperature가 0이면 greedy decoding (do_sample=False)
+        # temperature가 0보다 크면 sampling (do_sample=True)
+        do_sample = self.config.temperature > 0
+
+        pipeline_kwargs = {
+            "model": self._model,
+            "tokenizer": self._tokenizer,
+            "max_new_tokens": self.config.max_tokens,
+            "do_sample": do_sample,
+            "repetition_penalty": 1.1,
+            "pad_token_id": self._tokenizer.pad_token_id,
+        }
+
+        # sampling을 사용할 때만 temperature와 top_p 추가
+        if do_sample:
+            pipeline_kwargs["temperature"] = self.config.temperature
+            pipeline_kwargs["top_p"] = 0.9
+
+        self._pipeline = pipeline("text-generation", **pipeline_kwargs)
 
         print(f"✅ 모델 로드 완료: {self.config.model_path}")
 

@@ -17,13 +17,16 @@ psycopg2-binary>=2.9.0
 pgvector>=0.2.0
 sqlalchemy>=2.0.0
 
-# 로컬 모델 관련 패키지 제거 (OpenAI 사용 시 불필요)
-# transformers>=4.40.0
-# torch>=2.0.0
-# accelerate>=0.27.0
-# sentencepiece>=0.1.99
-# sentence-transformers>=2.2.0
-# langchain-huggingface>=0.0.1
-# peft>=0.7.0
-# datasets>=2.14.0
-# bitsandbytes>=0.41.0
+# 로컬 모델 관련 패키지 (로컬 모델 사용 시 필수)
+transformers>=4.40.0
+tokenizers>=0.22.0,<=0.23.0
+torch>=2.0.0
+accelerate>=0.27.0
+sentencepiece>=0.1.99
+sentence-transformers>=2.2.0
+langchain-huggingface>=0.0.1
+peft>=0.7.0
+datasets>=2.14.0
+# bitsandbytes>=0.41.0  # GPU 양자화용 (선택사항, Windows에서는 설치 어려울 수 있음)
+
+langgraph>=0.2.0
